@@ -35,7 +35,17 @@ impl Selector {
     }
 
     pub fn try_clone(&self) -> io::Result<Selector> {
-        self.ep.try_clone().map(|ep| Selector {
+        // BrowserOS の std は wasm32 の OwnedFd::try_clone を一律に Unsupported で断るので、Linux の std と同じく
+        // fcntl(F_DUPFD_CLOEXEC) で複製する
+        #[cfg(target_vendor = "browseros")]
+        let ep = {
+            let fd = syscall!(fcntl(self.ep.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3))?;
+            // SAFETY: fcntl が返した新しい fd は、この呼び出しだけが持つ
+            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+        };
+        #[cfg(not(target_vendor = "browseros"))]
+        let ep = self.ep.try_clone();
+        ep.map(|ep| Selector {
             // It's the same selector, so we use the same id.
             #[cfg(debug_assertions)]
             id: self.id,
